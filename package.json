@@ -1,0 +1,12 @@
+{
+  "name": "staff-network-union",
+  "version": "3.0.0",
+  "private": true,
+  "dependencies": {
+    "@netlify/blobs": "latest",
+    "web-push": "latest"
+  },
+  "scripts": {
+    "build": "echo build-ready"
+  }
+}

@@ -1,0 +1,121 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Staff Network Union</title><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#0284c7"><style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#0f172a;background:#fff}body{margin:0;background:#fff}.wrap{max-width:980px;margin:0 auto;padding:18px}.top{display:flex;gap:12px;align-items:center;border-bottom:1px solid #e5e7eb;padding-bottom:14px}.logo{width:52px;height:52px;border-radius:16px;background:#e0f2fe;display:grid;place-items:center}.logo img{width:40px}h1{font-size:26px;margin:0}.muted{color:#64748b;font-size:14px}.card{border:1px solid #e5e7eb;border-radius:20px;padding:16px;margin:14px 0;box-shadow:0 8px 24px #0f172a12;background:#fff}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.btn{border:0;border-radius:14px;padding:12px 14px;font-weight:700;cursor:pointer;background:#0284c7;color:#fff}.btn.secondary{background:#f1f5f9;color:#0f172a}.btn.danger{background:#ef4444}.btn.green{background:#22c55e}.btn.blue{background:#3b82f6}.btn:disabled{opacity:.5}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.member{border:1px solid #e5e7eb;border-radius:16px;padding:12px}.pill{border-radius:999px;padding:5px 10px;font-size:12px;font-weight:800}.red{background:#fee2e2;color:#991b1b}.bluep{background:#dbeafe;color:#1d4ed8}.greenp{background:#dcfce7;color:#166534}input,select{width:100%;box-sizing:border-box;padding:13px;border:1px solid #d1d5db;border-radius:14px;font-size:16px;background:white}.task{border-left:8px solid #ef4444;padding:12px;border-radius:14px;background:#f8fafc;margin:10px 0}.task.blue{border-left-color:#3b82f6}.task.green{border-left-color:#22c55e}.hide{display:none}.notice{padding:12px;border-radius:14px;background:#fef9c3;color:#713f12;margin:10px 0}.ok{background:#dcfce7;color:#166534}.err{background:#fee2e2;color:#991b1b}@media(max-width:600px){h1{font-size:22px}.wrap{padding:12px}.btn{width:100%}.row>.btn{width:auto}}
+</style></head><body><div class="wrap"><div class="top"><div class="logo"><img src="/icon.svg"></div><div><h1>Staff Network Union</h1><div class="muted">Compiti, promemoria e notifiche al singolo membro</div></div></div>
+<div id="msg"></div>
+<section class="card" id="login"><h2>Accesso</h2><p class="muted">Scegli chi sei su questo telefono. Ogni persona vede i propri compiti. Il Controller vede tutto e può assegnare/inviare promemoria.</p><div class="grid"><button class="btn" onclick="setRole('Controller')">Sono il Controller</button><div><select id="memberSelect"></select><button class="btn secondary" style="margin-top:10px" onclick="setRole(document.getElementById('memberSelect').value)">Sono questo membro</button></div></div></section>
+<section class="card hide" id="main"><div class="row" style="justify-content:space-between"><div><h2 id="hello"></h2><div class="muted" id="sub"></div></div><button class="btn secondary" onclick="logout()">Cambia utente</button></div><div class="notice" id="notifBox">Per ricevere lo squillo: premi "Attiva notifiche" e poi "Consenti".</div><button class="btn" id="enableBtn" onclick="enableNotifications()">🔔 Attiva notifiche su questo telefono</button><div id="controllerPanel" class="hide"><div class="card"><h3>Assegna nuovo compito</h3><div class="grid"><select id="assignMember"></select><input id="taskText" placeholder="Scrivi il compito da assegnare"></div><button class="btn" style="margin-top:10px" onclick="createTask()">Assegna compito + invia notifica</button></div><h3>Promemoria al singolo membro</h3><div class="grid" id="memberGrid"></div></div><h3>Compiti</h3><div id="tasks"></div></section>
+</div><script>
+const API='/api/store';
+const MEMBERS=['Roberto','Mario','Pippo','Liliana','Alex','Marianna','Antonello'];
+let me=localStorage.getItem('snu_me')||'';
+let publicKey='';
+
+function $(id){return document.getElementById(id)}
+function show(t,cls='notice'){$('msg').innerHTML='<div class="'+cls+'">'+t+'</div>';setTimeout(()=>$('msg').innerHTML='',6000)}
+
+async function init(){
+  $('memberSelect').innerHTML=MEMBERS.map(m=>`<option>${m}</option>`).join('');
+  $('assignMember').innerHTML=MEMBERS.map(m=>`<option>${m}</option>`).join('');
+  try{
+    const c=await fetch(API+'?action=config').then(r=>r.json());
+    publicKey=c.publicKey||'';
+  }catch(e){show('Errore di connessione al server. Controlla che la funzione Netlify sia deployata.','notice err');}
+  if(me) renderApp();
+}
+
+function setRole(r){me=r;localStorage.setItem('snu_me',me);renderApp();}
+function logout(){localStorage.removeItem('snu_me');me='';$('login').classList.remove('hide');$('main').classList.add('hide');}
+
+function renderApp(){
+  $('login').classList.add('hide');
+  $('main').classList.remove('hide');
+  $('hello').textContent=me==='Controller'?'Area Controller':'Ciao '+me;
+  $('sub').textContent=me==='Controller'?'Puoi assegnare compiti e inviare promemoria al singolo.':'Qui vedi solo i tuoi compiti.';
+  $('controllerPanel').classList.toggle('hide',me!=='Controller');
+  $('enableBtn').classList.toggle('hide',me==='Controller');
+  $('notifBox').classList.toggle('hide',me==='Controller');
+  $('memberGrid').innerHTML=MEMBERS.map(m=>`<div class="member"><b>${m}</b><br><button class="btn" style="margin-top:8px" onclick="sendReminder('${m}')">🔔 Invia promemoria</button></div>`).join('');
+  loadTasks();
+}
+
+async function loadTasks(){
+  try{
+    const d=await fetch(API+'?action=data').then(r=>r.json());
+    let tasks=d.tasks||[];
+    if(me!=='Controller') tasks=tasks.filter(t=>t.member===me);
+    if(!tasks.length){$('tasks').innerHTML='<p class="muted">Nessun compito.</p>';return;}
+    $('tasks').innerHTML=tasks.map(t=>`
+      <div class="task ${t.status==='blue'?'blue':t.status==='green'?'green':''}">
+        <div class="row" style="justify-content:space-between">
+          <b>${t.text}</b>
+          <span class="pill ${t.status==='red'?'red':t.status==='blue'?'bluep':'greenp'}">${label(t.status)}</span>
+        </div>
+        <div class="muted">Assegnato a: ${t.member}</div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn danger" onclick="updateTask('${t.id}','red')">Rosso</button>
+          <button class="btn blue" onclick="updateTask('${t.id}','blue')">Blu</button>
+          <button class="btn green" onclick="updateTask('${t.id}','green')">Verde</button>
+        </div>
+      </div>`).join('');
+  }catch(e){$('tasks').innerHTML='<p class="muted err">Errore caricamento compiti.</p>';}
+}
+
+function label(s){return s==='green'?'✅ Completato':s==='blue'?'🔵 In lavorazione':'🔴 Non completato'}
+
+async function createTask(){
+  const member=$('assignMember').value, text=$('taskText').value.trim();
+  if(!text) return show('Scrivi il testo del compito prima di assegnare.','notice err');
+  try{
+    const r=await fetch(API+'?action=createTask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({member,text})}).then(r=>r.json());
+    if(r.error) return show(r.error,'notice err');
+    $('taskText').value='';
+    show('✅ Compito assegnato a '+member+'. Se ha attivato le notifiche, riceverà lo squillo.','notice ok');
+    loadTasks();
+  }catch(e){show('Errore di rete nella creazione del compito.','notice err');}
+}
+
+async function updateTask(id,status){
+  try{
+    await fetch(API+'?action=updateTask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,status})});
+    loadTasks();
+  }catch(e){show('Errore aggiornamento compito.','notice err');}
+}
+
+async function sendReminder(member){
+  try{
+    const r=await fetch(API+'?action=notify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({member})}).then(r=>r.json());
+    if(r.sent) show('✅ Promemoria inviato a '+member,'notice ok');
+    else show('⚠️ Non inviato: '+(r.reason||'telefono non registrato'),'notice err');
+  }catch(e){show('Errore di rete nell\'invio promemoria.','notice err');}
+}
+
+async function enableNotifications(){
+  if(!('serviceWorker' in navigator)||!('PushManager' in window))
+    return show('Questo browser non supporta notifiche push PWA. Usa Chrome su Android o Safari iOS 16.4+.','notice err');
+  if(!publicKey)
+    return show('Chiave VAPID non caricata. Ricarica la pagina e riprova.','notice err');
+  const perm=await Notification.requestPermission();
+  if(perm!=='granted') return show('Permesso notifiche non concesso. Vai nelle impostazioni del browser.','notice err');
+  try{
+    const reg=await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    // Rimuovi eventuale vecchia subscription
+    const oldSub=await reg.pushManager.getSubscription();
+    if(oldSub) await oldSub.unsubscribe();
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(publicKey)});
+    const r=await fetch(API+'?action=subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({member:me,subscription:sub})}).then(r=>r.json());
+    if(r.saved) show('🔔 Notifiche attivate per '+me+'. Il Controller può ora inviarti lo squillo.','notice ok');
+    else show(r.error||'Errore attivazione notifiche','notice err');
+  }catch(e){show('Errore: '+e.message,'notice err');}
+}
+
+function urlBase64ToUint8Array(b){
+  const pad='='.repeat((4-b.length%4)%4);
+  const base64=(b+pad).replace(/-/g,'+').replace(/_/g,'/');
+  const raw=atob(base64);
+  return Uint8Array.from(raw,c=>c.charCodeAt(0));
+}
+
+setInterval(()=>{if(me)loadTasks();},10000);
+init();
+</script></body></html>
